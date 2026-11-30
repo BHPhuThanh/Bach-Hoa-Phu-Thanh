@@ -29,7 +29,11 @@ import {
   peekNextStockCheckCode,
   saveStockCheckVouchers,
 } from './stockCheckStorage.js'
-import { readStoredSellerId } from './sellerRoleStorage.js'
+import {
+  getStockCheckListAbsUrl,
+  leaveStandaloneCreatePage,
+  readStoredSellerId,
+} from './sellerRoleStorage.js'
 import { normalizeCatalogUnitLabel } from './productUnits.js'
 import {
   displayTonKhoNumber,
@@ -572,7 +576,7 @@ export default function StockCheckCreatePage() {
       const merged = appendStockCheckVoucher(prev, voucher)
       saveStockCheckVouchers(merged)
       window.alert(`Đã lưu phiếu ${voucher.code} và cập nhật tồn kho.`)
-      window.close()
+      leaveStandaloneCreatePage(getStockCheckListAbsUrl())
     } catch (err) {
       console.error(err)
       window.alert('Lưu thất bại. Thử lại hoặc kiểm tra quyền trình duyệt.')
@@ -582,7 +586,7 @@ export default function StockCheckCreatePage() {
   }, [rows, products, fileName, note, branch, saving])
 
   const exitPage = useCallback(() => {
-    window.close()
+    leaveStandaloneCreatePage(getStockCheckListAbsUrl())
   }, [])
 
   if (loading) {

@@ -48,6 +48,49 @@ export function getStockCheckCreateAbsUrl() {
   return absUrlUnderBase('kiem-hang/tao-moi')
 }
 
+/** URL danh sách phiếu kiểm hàng trong Admin Hub. */
+export function getStockCheckListAbsUrl() {
+  return absUrlUnderBase('kiem-hang')
+}
+
+/** URL danh sách phiếu điều chỉnh giá vốn trong Admin Hub. */
+export function getCostAdjustListAbsUrl() {
+  return absUrlUnderBase('dieu-chinh-gia')
+}
+
+/** URL danh sách phiếu nhập hàng trong Admin Hub. */
+export function getInboundListAbsUrl() {
+  return absUrlUnderBase('nhap-hang')
+}
+
+/**
+ * Rời trang «tạo mới» mở bằng tab riêng.
+ * Desktop: đóng tab. Điện thoại / app cài ra màn hình chính: `window.close()` sẽ tắt luôn app
+ * (trang mở ngay trong cửa sổ app), nên chuyển về `fallbackUrl` thay vì đóng.
+ */
+export function leaveStandaloneCreatePage(fallbackUrl) {
+  let inAppWindow = false
+  try {
+    inAppWindow =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.matchMedia?.('(display-mode: fullscreen)').matches ||
+      window.navigator.standalone === true ||
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      window.history.length > 1
+  } catch {
+    inAppWindow = true
+  }
+  if (!inAppWindow) {
+    window.close()
+    // Trình duyệt không cho đóng (tab không do script mở) → vẫn về danh sách.
+    window.setTimeout(() => {
+      if (!window.closed) window.location.replace(fallbackUrl)
+    }, 300)
+    return
+  }
+  window.location.replace(fallbackUrl)
+}
+
 /** Màn tạo đơn nhập hàng — tab mới. */
 export function getInboundCreateAbsUrl() {
   return absUrlUnderBase('nhap-hang/tao-moi')

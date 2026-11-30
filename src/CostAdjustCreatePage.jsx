@@ -21,7 +21,11 @@ import {
   peekNextCostAdjustCode,
   saveCostAdjustVouchersToStore,
 } from './costAdjustStorage.js'
-import { readStoredSellerId } from './sellerRoleStorage.js'
+import {
+  getCostAdjustListAbsUrl,
+  leaveStandaloneCreatePage,
+  readStoredSellerId,
+} from './sellerRoleStorage.js'
 import { normalizeCatalogUnitLabel } from './productUnits.js'
 import { isSupabaseConfigured } from './supabaseClient.js'
 import CostAdjustQuickPickModal from './CostAdjustQuickPickModal.jsx'
@@ -367,7 +371,7 @@ export default function CostAdjustCreatePage() {
       const merged = appendCostAdjustVoucher(prev, voucher)
       await saveCostAdjustVouchersToStore(merged)
       window.alert(`Đã lưu phiếu ${voucher.code} và cập nhật giá vốn.`)
-      window.close()
+      leaveStandaloneCreatePage(getCostAdjustListAbsUrl())
     } catch (err) {
       console.error(err)
       window.alert('Lưu thất bại. Thử lại hoặc kiểm tra quyền trình duyệt.')
@@ -377,7 +381,7 @@ export default function CostAdjustCreatePage() {
   }, [rows, products, fileName, note, branch, tags, saving])
 
   const exitPage = useCallback(() => {
-    window.close()
+    leaveStandaloneCreatePage(getCostAdjustListAbsUrl())
   }, [])
 
   if (loading) {

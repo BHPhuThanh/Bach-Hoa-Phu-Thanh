@@ -30,7 +30,13 @@ import {
   findVariantContext,
   resolveInboundCatalogProductVariant,
 } from './inboundFormUnitHelpers.js'
-import { getDoanhThuAbsUrl, getInboundCreateAbsUrl, readStoredSellerId } from './sellerRoleStorage.js'
+import {
+  getDoanhThuAbsUrl,
+  getInboundCreateAbsUrl,
+  getInboundListAbsUrl,
+  leaveStandaloneCreatePage,
+  readStoredSellerId,
+} from './sellerRoleStorage.js'
 import { loadEInvoiceSettings } from './eInvoiceSettings.js'
 import { deleteOrderById, getOrderById, getOrderByInvoiceNo, getOrdersForReportRange, saveOrder } from './ordersDb.js'
 import { exportOrdersToExcel } from './exportOrdersExcel.js'
@@ -1289,7 +1295,7 @@ export default function AdminHub({
   /** `/hang-hoa/:id` hoặc hash legacy — mở tab Hàng hóa + expand dòng */
   hangHoaGoodsOpenRequest = null,
   onHangHoaGoodsOpenConsumed,
-  /** Route `/nhap-hang/tao-moi` — form nhập mở sẵn; Đóng = `window.close()`. */
+  /** Route `/nhap-hang/tao-moi` — form nhập mở sẵn; Đóng = đóng tab (desktop) / về `/nhap-hang` (điện thoại). */
   standaloneInboundCreate = false,
   /** App: sau upsert + `select`, nhận biến thể đã map để thay id dòng phiếu nhập (UUID client → sb-…). */
   registerInboundCatalogUpsertReconcile,
@@ -4514,7 +4520,7 @@ export default function AdminHub({
 
   const closeInboundForm = useCallback(() => {
     if (standaloneInboundCreate) {
-      window.close()
+      leaveStandaloneCreatePage(getInboundListAbsUrl())
       return
     }
     setInboundDraftSession(false)
