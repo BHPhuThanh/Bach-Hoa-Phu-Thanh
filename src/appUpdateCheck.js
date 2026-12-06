@@ -21,20 +21,67 @@ const MODULE_SRC_RE = /<script[^>]*type=["']module["'][^>]*\ssrc=["']([^"']+)["'
 // 15 phút — chỉ cần đủ để không bỏ lỡ nguyên ca làm việc nếu tab không hề rời foreground, khỏi
 // cộng thêm request thường xuyên (bản thân index.html rất nhỏ, không đáng ngại về egress).
 const CHECK_INTERVAL_MS = 15 * 60 * 1000
+// Thấy lệch lần đầu chưa báo ngay: đợi rồi dò lại, phải lệch đúng bundle đó lần nữa mới báo.
+// Lúc app vừa từ nền lên (điện thoại) mạng thường chưa ổn — phản hồi lạ/chập chờn không còn bật banner.
+const CONFIRM_DELAY_MS = 20 * 1000
 
-function currentModuleScriptSrc() {
-  // `[src]`: bỏ qua script module inline do trình duyệt/webview (Zalo, Facebook, dịch trang…) chèn
-  // vào trước — trùng regex phía server (cũng chỉ bắt script module có src).
-  return document.querySelector('script[type="module"][src]')?.getAttribute('src') || ''
+/** URL bundle JS chính đang chạy — main.jsx gán bằng `import.meta.url` (không phụ thuộc DOM). */
+let entryScriptUrl = ''
+export function setEntryScriptUrl(url) {
+  entryScriptUrl = String(url || '')
 }
 
-async function fetchLatestModuleScriptSrc() {
+/** Chỉ lấy tên file (vd. `index-CGPvRYRw.js`) — bỏ khác biệt tương đối/tuyệt đối, query, origin. */
+function bundleFileName(src) {
+  if (!src) return ''
+  try {
+    const path = new URL(src, window.location.href).pathname
+    return path.slice(path.lastIndexOf('/') + 1)
+  } catch {
+    return ''
+  }
+}
+
+function currentBundleFileName() {
+  // Ưu tiên `import.meta.url` của entry: trình duyệt/webview (Zalo, Facebook, dịch trang, chế độ
+  // tối của Samsung…) có thể chèn script vào DOM, nhưng không đổi được file JS đang thực thi.
+  const fromEntry = bundleFileName(entryScriptUrl)
+  if (/\.m?js$/i.test(fromEntry)) return fromEntry
+  return bundleFileName(document.querySelector('script[type="module"][src]')?.getAttribute('src') || '')
+}
+
+function appRootUrl() {
   const base = import.meta.env.BASE_URL || '/'
   const normalized = base.endsWith('/') ? base : `${base}/`
-  const res = await fetch(`${normalized}?_upd=${Date.now()}`, { cache: 'no-store' })
-  if (!res.ok) return ''
+  return new URL(normalized, window.location.origin)
+}
+
+/** Tên bundle trong index.html mới nhất trên server; '' nếu phản hồi không chắc là index.html của app. */
+async function fetchLatestBundle() {
+  const root = appRootUrl()
+  const res = await fetch(`${root.href}?_upd=${Date.now()}`, { cache: 'no-store', credentials: 'same-origin' })
+  if (!res.ok) return null
+  // Bị chuyển hướng sang chỗ khác (wifi đăng nhập, trang chặn của nhà mạng…) → bỏ qua.
+  if (res.url && new URL(res.url).origin !== window.location.origin) return null
+  if (!/text\/html/i.test(res.headers.get('content-type') || '')) return null
   const html = await res.text()
-  return html.match(MODULE_SRC_RE)?.[1] || ''
+  // Phải đúng là index.html của app này (có manifest PWA), không phải trang HTML nào khác.
+  if (!/rel=["']manifest["']/i.test(html)) return null
+  const src = html.match(MODULE_SRC_RE)?.[1] || ''
+  const name = bundleFileName(src)
+  if (!name) return null
+  return { name, url: new URL(src, root).href }
+}
+
+/** Bundle mới phải thật sự có trên server (là JS, không phải index.html trả về do rewrite SPA). */
+async function bundleExistsOnServer(url) {
+  try {
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store', credentials: 'same-origin' })
+    if (!res.ok) return false
+    return /javascript/i.test(res.headers.get('content-type') || '')
+  } catch {
+    return false
+  }
 }
 
 /** @returns {boolean} true khi phát hiện bản mới trên server, khác bản đang chạy trong tab này. */
@@ -43,24 +90,41 @@ export function useAppUpdateAvailable() {
   const baselineRef = useRef('')
   const checkingRef = useRef(false)
   const foundRef = useRef(false)
+  /** Lần dò trước đã thấy lệch: { name, at } — chờ xác nhận. */
+  const pendingRef = useRef(null)
 
   useEffect(() => {
-    baselineRef.current = currentModuleScriptSrc()
-    // Dev server (vite) trả về đúng 1 src cố định (/src/main.jsx, không hash) — sẽ không bao giờ
-    // khác nhau, tự động vô hiệu tính năng này ở môi trường dev, đúng ý muốn.
+    baselineRef.current = currentBundleFileName()
+    // Dev server (vite) trả `/src/main.jsx` cho cả hai phía — không bao giờ lệch, tự tắt ở dev.
 
-    const markFound = () => {
-      if (foundRef.current) return
-      foundRef.current = true
-      setUpdateAvailable(true)
-    }
+    let confirmTimer = 0
 
     const check = async () => {
       if (checkingRef.current || foundRef.current || !baselineRef.current) return
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return
       checkingRef.current = true
       try {
-        const latest = await fetchLatestModuleScriptSrc()
-        if (latest && latest !== baselineRef.current) markFound()
+        const latest = await fetchLatestBundle()
+        if (!latest) return // phản hồi không đáng tin — giữ nguyên trạng thái, lần sau dò lại
+        if (latest.name === baselineRef.current) {
+          pendingRef.current = null
+          return
+        }
+        const pending = pendingRef.current
+        if (pending && pending.name === latest.name && Date.now() - pending.at >= CONFIRM_DELAY_MS - 1000) {
+          if (await bundleExistsOnServer(latest.url)) {
+            foundRef.current = true
+            setUpdateAvailable(true)
+          } else {
+            pendingRef.current = null
+          }
+          return
+        }
+        pendingRef.current = { name: latest.name, at: Date.now() }
+        window.clearTimeout(confirmTimer)
+        confirmTimer = window.setTimeout(() => {
+          if (document.visibilityState === 'visible') check()
+        }, CONFIRM_DELAY_MS)
       } catch {
         /* mất mạng / offline — bỏ qua, lần dò sau thử lại */
       } finally {
@@ -79,11 +143,8 @@ export function useAppUpdateAvailable() {
       if (document.visibilityState === 'visible') check()
     }, CHECK_INTERVAL_MS)
 
-    // `controllerchange` KHÔNG đồng nghĩa có bản mới: nó cũng nổ khi SW lần đầu `clients.claim()`
-    // trang (trang mở lúc chưa có SW điều khiển). Trên điện thoại chuyện này rất hay xảy ra — hệ
-    // điều hành/trình duyệt dọn SW khi thiếu bộ nhớ, iOS xoá dữ liệu PWA, mở từ Zalo/Facebook… —
-    // nên trước đây cứ mở app là báo "có bản cập nhật" dù không có. Giờ chỉ coi đây là gợi ý để dò
-    // lại `index.html` ngay; banner chỉ hiện khi tên bundle JS thật sự khác.
+    // `controllerchange` KHÔNG đồng nghĩa có bản mới (cũng nổ khi SW lần đầu `clients.claim()`
+    // trang — rất hay gặp trên điện thoại). Chỉ coi là gợi ý dò lại `index.html`.
     let onControllerChange
     if ('serviceWorker' in navigator) {
       onControllerChange = () => {
@@ -94,6 +155,7 @@ export function useAppUpdateAvailable() {
 
     return () => {
       window.clearTimeout(firstTimer)
+      window.clearTimeout(confirmTimer)
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisible)
       if (onControllerChange) {

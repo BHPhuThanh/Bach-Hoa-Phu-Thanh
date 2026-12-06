@@ -11,6 +11,10 @@ import { CatalogProvider } from './CatalogProvider.jsx'
 import { NotificationsProvider } from './NotificationsProvider.jsx'
 import { registerPwaServiceWorker } from './pwaRegister.js'
 import { startEgressMonitorFlushing } from './egressMonitor.js'
+import { setEntryScriptUrl } from './appUpdateCheck.js'
+
+// Bundle JS đang chạy (để so với bản trên server — xem appUpdateCheck.js).
+setEntryScriptUrl(import.meta.url)
 
 /** Lớp 1: chặn Chrome Help — chỉ preventDefault, không stopPropagation (React vẫn nhận F1). */
 if (typeof window !== 'undefined') {
