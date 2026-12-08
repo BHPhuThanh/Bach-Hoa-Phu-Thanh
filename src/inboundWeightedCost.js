@@ -11,6 +11,9 @@ function createInboundLineId() {
 }
 
 function parseNumberVi(raw) {
+  // Đã là số (vd. giá vốn/đơn vị cơ bản = 368649/8 = 46081.125) → dùng nguyên, KHÔNG đi qua chuỗi:
+  // "46081.125" có đúng 3 số sau dấu chấm nên bị hiểu là phân cách nghìn → 46.081.125 (gấp 1000 lần).
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0
   const s0 = String(raw ?? '')
     .trim()
     .replace(/\u00A0/g, ' ')
