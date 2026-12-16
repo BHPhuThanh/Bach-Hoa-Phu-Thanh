@@ -41,6 +41,8 @@ import { loadEInvoiceSettings } from './eInvoiceSettings.js'
 import { deleteOrderById, getOrderById, getOrderByInvoiceNo, getOrdersForReportRange, saveOrder } from './ordersDb.js'
 import { exportOrdersToExcel } from './exportOrdersExcel.js'
 import { exportGoodsRowsToKiotCsv } from './exportProductsExcel.js'
+import { buildPriceListItems } from './exportPriceListExcel.js'
+import PriceListPrintModal from './PriceListPrintModal.jsx'
 import { mergeFlatCatalogRowsBySmartUomGroups, normalizeBarcodeValue } from './catalogCsv.js'
 import { suggestNextProductCodeFromCatalog, allocateAutoHhSkuIfEmpty } from './autoProductSku.js'
 import { formatMoneyThousandsTyping } from './moneyInputFormat.js'
@@ -2164,6 +2166,8 @@ export default function AdminHub({
   const [goodsCreateOpen, setGoodsCreateOpen] = useState(false)
   const goodsCreateWrapRef = useRef(null)
   const [goodsSelected, setGoodsSelected] = useState(() => ({}))
+  /** «In bảng giá»: danh sách ô đang xem trước (null = đóng). Chỉ đọc, không ghi Supabase. */
+  const [priceListItems, setPriceListItems] = useState(null)
   /** Modal sửa nhanh SP — dùng chung Tab Hàng hóa & Nhập hàng. */
   const [inboundQuickEditExpandId, setInboundQuickEditExpandId] = useState(null)
   const [inboundQuickEditSelectedVid, setInboundQuickEditSelectedVid] = useState(null)
@@ -3885,7 +3889,13 @@ export default function AdminHub({
     goodsRowsFiltered.length > 0 && goodsRowsFiltered.every((r) => goodsSelected[r.id])
 
   const toggleGoodsSelect = (id) => {
-    setGoodsSelected((m) => ({ ...m, [id]: !m[id] }))
+    /** Bỏ tick thì xóa khóa (không để false) → thứ tự khóa = thứ tự tick (In bảng giá dùng). */
+    setGoodsSelected((m) => {
+      const next = { ...m }
+      if (next[id]) delete next[id]
+      else next[id] = true
+      return next
+    })
   }
 
   const toggleGoodsSelectAll = () => {
@@ -3954,6 +3964,20 @@ export default function AdminHub({
       console.error(err)
       alert('Không xuất được file CSV.')
     }
+  }
+
+  const handleGoodsPrintPriceList = () => {
+    if (goodsSelectedIds.size === 0) {
+      alert('Tick chọn sản phẩm (ô đầu dòng) để in bảng giá.')
+      return
+    }
+    /** Thứ tự tick (kể cả các dòng đã tick trước khi đổi ô tìm kiếm / bộ lọc). */
+    const items = buildPriceListItems(catalogList, [...goodsSelectedIds])
+    if (items.length === 0) {
+      alert('Không tìm thấy sản phẩm đã chọn trong danh mục.')
+      return
+    }
+    setPriceListItems(items)
   }
 
   const handleGoodsDeleteSelected = () => {
@@ -8343,6 +8367,18 @@ export default function AdminHub({
                   </button>
                   <button
                     type="button"
+                    className="ah-goods-io-btn"
+                    onClick={handleGoodsPrintPriceList}
+                    disabled={goodsSelectedIds.size === 0}
+                    title="In bảng giá các sản phẩm đang tick (xuất Excel)"
+                  >
+                    <span className="ah-goods-io-icon" aria-hidden>
+                      🖨
+                    </span>
+                    In bảng giá{goodsSelectedIds.size > 0 ? ` (${goodsSelectedIds.size})` : ''}
+                  </button>
+                  <button
+                    type="button"
                     className="ah-goods-io-btn ah-goods-io-btn--danger"
                     onClick={handleGoodsDeleteSelected}
                     disabled={goodsSelectedIds.size === 0}
@@ -8352,6 +8388,9 @@ export default function AdminHub({
                 </div>
               </div>
 
+              {priceListItems ? (
+                <PriceListPrintModal items={priceListItems} onClose={() => setPriceListItems(null)} />
+              ) : null}
               {goodsMobileFiltersOpen ? (
                 <button
                   type="button"

@@ -105,6 +105,13 @@ export default defineConfig(() => ({
   preview: {
     historyApiFallback: true,
   },
+  /**
+   * `exceljs` chỉ được import động (In bảng giá) — khai báo sẵn để Vite đóng gói ngay khi khởi động,
+   * tránh tái đóng gói giữa phiên làm trang cũ lẫn 2 bản React (lỗi "Invalid hook call").
+   */
+  optimizeDeps: {
+    include: ['exceljs'],
+  },
   build: {
     sourcemap: true,
   },

@@ -5,7 +5,7 @@ import { GoodsCatalogVirtualDataRow } from './AdminHubGoodsCatalogRows.jsx'
 const ROW_H_DESKTOP = 46
 
 /** Chiều cao thẻ mobile (đồng bộ với CSS .ah-goods-mobile-card) — dùng cho react-window. */
-const ROW_H_MOBILE = 188
+const ROW_H_MOBILE = 222
 
 const MOBILE_GOODS_MQ = '(max-width: 768px)'
 

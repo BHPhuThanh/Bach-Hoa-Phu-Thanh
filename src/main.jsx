@@ -35,9 +35,36 @@ function appRouterBasename() {
   return raw.replace(/\/$/, '') || undefined
 }
 
+/**
+ * Dev (vite dev server): KHÔNG dùng Service Worker. SW cache-first giữ lại file nguồn `/src/*.js` và
+ * `/node_modules/.vite/deps/*` cũ → trang lẫn 2 bản React ("Invalid hook call", màn hình đen).
+ * Gỡ SW + xóa cache cũ rồi tải lại 1 lần. Viết thẳng ở đây (file .jsx không bị SW cache).
+ * @returns {Promise<boolean>} true nếu đã yêu cầu tải lại trang
+ */
+async function devDisableServiceWorker() {
+  if (!import.meta.env.DEV || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return false
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations()
+    const hadController = !!navigator.serviceWorker.controller
+    await Promise.all(regs.map((r) => r.unregister()))
+    if (typeof caches !== 'undefined') {
+      const keys = await caches.keys()
+      await Promise.all(keys.filter((k) => k.startsWith('bhpt-')).map((k) => caches.delete(k)))
+    }
+    if (hadController) {
+      window.location.reload()
+      return true
+    }
+  } catch (err) {
+    console.warn('[dev] Không gỡ được Service Worker:', err)
+  }
+  return false
+}
+
 async function boot() {
+  if (await devDisableServiceWorker()) return
   await clearCatalogBrowserCacheOnBoot()
-  registerPwaServiceWorker()
+  if (!import.meta.env.DEV) registerPwaServiceWorker()
   startEgressMonitorFlushing()
   const el = document.getElementById('root')
   if (!el) return

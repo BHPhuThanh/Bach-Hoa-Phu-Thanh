@@ -217,7 +217,21 @@ export const GoodsCatalogVirtualDataRow = memo(function GoodsCatalogVirtualDataR
         className={`ah-goods-mobile-card ah-goods-data-row${isOpen ? ' ah-goods-data-row--open' : ''}`}
         aria-label={row.name}
       >
-        <h3 className="ah-goods-mobile-card-title">{row.name}</h3>
+        <div className="ah-goods-mobile-card-head">
+          <label
+            className="ah-goods-mobile-card-check"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={() => onToggleSelect(row.id)}
+              aria-label={`Chọn ${row.code}`}
+            />
+          </label>
+          <h3 className="ah-goods-mobile-card-title">{row.name}</h3>
+        </div>
         <div className="ah-goods-mobile-card-meta">
           <span className="ah-goods-mobile-card-code">Mã: {codeDisp}</span>
           {brandDisp ? (
@@ -242,18 +256,6 @@ export const GoodsCatalogVirtualDataRow = memo(function GoodsCatalogVirtualDataR
           </div>
         </div>
         <div className="ah-goods-mobile-card-actions">
-          <label
-            className="ah-goods-mobile-card-check"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <input
-              type="checkbox"
-              checked={selected}
-              onChange={() => onToggleSelect(row.id)}
-              aria-label={`Chọn ${row.code}`}
-            />
-          </label>
           <button
             type="button"
             className="ah-goods-mobile-btn ah-goods-mobile-btn--danger"

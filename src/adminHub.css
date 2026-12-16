@@ -1666,19 +1666,34 @@
     border-top: 1px solid rgba(51, 65, 85, 0.65);
   }
 
+  /* Ô tick nằm cạnh tên sản phẩm (chọn để In bảng giá / Xóa đã chọn). */
+  .ah-goods-mobile-card-head {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .ah-goods-mobile-card-head .ah-goods-mobile-card-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    /* Tối đa 2 dòng để thẻ vừa chiều cao cố định của danh sách ảo (ROW_H_MOBILE). */
+    -webkit-line-clamp: 2;
+  }
+
   .ah-goods-mobile-card-check {
+    flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-width: 44px;
     min-height: 44px;
-    margin: 0;
+    margin: -0.35rem 0 -0.35rem -0.6rem;
     cursor: pointer;
   }
 
   .ah-goods-mobile-card-check input {
-    width: 1.15rem;
-    height: 1.15rem;
+    width: 1.35rem;
+    height: 1.35rem;
     accent-color: #38bdf8;
     cursor: pointer;
   }
@@ -10799,4 +10814,75 @@ li.ah-inbound-suggest-empty {
 .ah-egress-panel__refresh:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* In bảng giá — xem trước lưới 3 cột giống bản in */
+.ah-price-list-modal {
+  width: min(46rem, 100%);
+  max-height: min(90vh, 48rem);
+}
+
+.ah-price-list-sub {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #94a3b8;
+}
+
+.ah-price-list-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid #000;
+  border-left: 1px solid #000;
+  background: #fff;
+}
+
+.ah-price-list-cell {
+  position: relative;
+  min-height: 8.5rem;
+  padding: 0.4rem 0.5rem;
+  border-right: 1px solid #000;
+  border-bottom: 1px solid #000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #000;
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 1.02rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.ah-price-list-cell-price {
+  font-weight: 700;
+}
+
+.ah-price-list-cell-remove {
+  position: absolute;
+  top: 0.2rem;
+  right: 0.2rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #b91c1c;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.ah-price-list-cell:hover .ah-price-list-cell-remove,
+.ah-price-list-cell-remove:focus-visible {
+  opacity: 1;
+}
+
+@media (max-width: 560px) {
+  .ah-price-list-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

@@ -32,6 +32,8 @@ self.addEventListener('fetch', (event) => {
     return
   }
   if (url.origin !== self.location.origin) return
+  /** Không bao giờ cache module của Vite dev server (file nguồn, deps tối ưu, HMR). */
+  if (/^\/(?:src|node_modules|@vite|@id|@fs|@react-refresh)\//.test(url.pathname)) return
   if (!STATIC_EXT.test(url.pathname)) return
 
   event.respondWith(
