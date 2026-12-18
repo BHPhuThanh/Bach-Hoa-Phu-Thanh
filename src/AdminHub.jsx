@@ -2295,10 +2295,10 @@ export default function AdminHub({
         return Number.isFinite(t) && t > 0 && t >= startMs && t <= endMs
       })
     }
-    if (val.length) {
-      list = filterAndSortGoodsRowsSimple(list, val)
-    }
-    return applyGoodsListSort(list, goodsListSort)
+    if (!val.length) return applyGoodsListSort(list, goodsListSort)
+    /** Đang tìm: «Mới nhất» (mặc định) nhường cho độ khớp, chỉ phân định khi bằng điểm; chọn A → Z thì xếp theo tên. */
+    if (goodsListSort === 'az') return applyGoodsListSort(filterAndSortGoodsRowsSimple(list, val), 'az')
+    return filterAndSortGoodsRowsSimple(applyGoodsListSort(list, goodsListSort), val)
   }, [goodsRowsAll, goodsSearchFilter, goodsBrandKey, goodsCreatedAtRange, goodsListSort])
 
   const closeInboundProductQuickEdit = useCallback(() => {

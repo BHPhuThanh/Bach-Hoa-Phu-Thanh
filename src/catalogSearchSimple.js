@@ -1,13 +1,13 @@
 /**
  * Tìm kiếm POS / Hàng hóa: `clean` + AND từ khóa trong tên; thêm khớp substring Mã hàng (cột A / code); ưu tiên khớp SKU khi sắp xếp.
- * Gợi ý POS: quét theo bán chạy (bộ nhớ) + giới hạn số dòng. Nhánh mã vạch/QR số dài (EAN…) giữ khớp 100% cột mã vạch.
+ * Gợi ý POS: chấm điểm khớp (`rankProductNameSearchMatch`), cùng điểm thì bán chạy trước + giới hạn số dòng. Nhánh mã vạch/QR số dài (EAN…) giữ khớp 100% cột mã vạch.
  */
 
 import { normalizeBarcodeValue } from './catalogCsv.js'
 import { refreshCatalogSearchTexts, stripVietnameseAccentsManual } from './productUnits.js'
 import { scoreCatalogProduct, sortProductsBySales } from './sellFrequency.js'
 
-/** Số sản phẩm tối đa thu thập khi quét theo bán chạy (buffer trước khi sort lại). */
+/** Số sản phẩm khớp tốt nhất giữ lại sau khi chấm điểm. */
 export const POS_SUGGEST_SCAN_CAP = 120
 
 /** Số dòng gợi ý tối đa trong dropdown POS. */
@@ -144,35 +144,24 @@ export function buildPosTextSearchScanList(products, codeQty = {}) {
 }
 
 /**
- * Quét theo thứ tự bán chạy, dừng sớm — O(k) với k = POS_SUGGEST_SCAN_CAP tối đa.
+ * Chấm điểm mọi sản phẩm khớp, xếp theo điểm → bán chạy (thứ tự `scanList`), rồi mới cắt còn `maxProducts`.
+ * Không dừng sớm: từ ngắn («trà», «mì») khớp hàng trăm dòng, dừng sớm sẽ bỏ sót đúng món cần tìm.
  */
 export function scanPosTextMatches(scanList, rawQuery, maxProducts = POS_SUGGEST_SCAN_CAP) {
-  const { searchInput, keywords } = getCatalogSearchQueryParts(rawQuery)
-  if (!searchInput || keywords.length === 0 || !Array.isArray(scanList) || maxProducts < 1) return []
+  const query = parseRankQuery(rawQuery)
+  if (query.words.length === 0 || !Array.isArray(scanList) || maxProducts < 1) return []
   const out = []
   for (let scanIdx = 0; scanIdx < scanList.length; scanIdx++) {
-    const row = scanList[scanIdx]
-    const p = row.product
-    const productName = clean(String(p.nameRaw || p.name || ''))
-    const isNameMatch = keywords.every((word) => productName.includes(word))
-    const isSkuMatch = productMatchesSkuSearchInput(p, searchInput)
-    const isMatch = isNameMatch || isSkuMatch
-    if (isMatch) {
-      out.push({ product: p, isSkuMatch, scanIdx })
-      if (out.length >= maxProducts) break
-    }
+    const product = scanList[scanIdx].product
+    const rank = rankProductForQuery(product, query)
+    if (rank > 0) out.push({ product, rank, scanIdx })
   }
-  out.sort((a, b) => {
-    if (a.isSkuMatch !== b.isSkuMatch) return (b.isSkuMatch ? 1 : 0) - (a.isSkuMatch ? 1 : 0)
-    return a.scanIdx - b.scanIdx
-  })
-  const products = out.map((x) => x.product)
-  const skuHits = out.filter((x) => x.isSkuMatch).length
+  out.sort((a, b) => b.rank - a.rank || a.scanIdx - b.scanIdx)
+  const products = out.slice(0, maxProducts).map((x) => x.product)
   logSystemWideSearchV9('pos-scanPosTextMatches', {
-    searchInput,
+    searchInput: query.searchInput,
     hits: products.length,
-    skuHits,
-    nameOnlyHits: products.length - skuHits,
+    candidatesBeforeCap: out.length,
   })
   return products
 }
@@ -241,27 +230,131 @@ export function resolvePosSuggestCatalog({
   return scanPosTextMatches(posScanList, trimmed, POS_SUGGEST_SCAN_CAP)
 }
 
+/** Tách từ, giữ cả dạng có dấu (`raw`) và không dấu (`base`). */
+function splitSearchWords(str) {
+  return String(str ?? '')
+    .normalize('NFC')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .map((raw) => ({ raw, base: clean(raw), toneKey: toneInsensitivePositionKey(raw) }))
+    .filter((w) => w.base)
+}
+
+/** Cùng chữ cái + cùng dấu, bất kể đặt dấu ở nguyên âm nào («hoà» = «hòa»). */
+function toneInsensitivePositionKey(word) {
+  const nfd = word.normalize('NFD')
+  return nfd.replace(/\p{M}/gu, '') + (nfd.match(/\p{M}/gu) || []).sort().join('')
+}
+
+function parseRankQuery(rawQuery) {
+  const { searchInput } = getCatalogSearchQueryParts(rawQuery)
+  return { searchInput, words: splitSearchWords(rawQuery) }
+}
+
+/** Từ đã tách của tên sản phẩm — nhớ theo object để không tách lại cả danh mục ở mỗi phím gõ. */
+const nameWordsCache = new WeakMap()
+function productNameWords(product) {
+  const name = String(product.nameRaw || product.name || '')
+  const cached = nameWordsCache.get(product)
+  if (cached && cached.name === name) return cached.words
+  const words = splitSearchWords(name)
+  nameWordsCache.set(product, { name, words })
+  return words
+}
+
+const MATCH_WHOLE_WORD = 3
+const MATCH_WORD_PREFIX = 2
+const MATCH_INSIDE_WORD = 1
+
+function wordMatchLevel(nameWord, queryWord) {
+  if (nameWord.base === queryWord.base) return MATCH_WHOLE_WORD
+  if (nameWord.base.startsWith(queryWord.base)) return MATCH_WORD_PREFIX
+  return nameWord.base.includes(queryWord.base) ? MATCH_INSIDE_WORD : 0
+}
+
+/** @returns {{ level: number, detail: number } | null} null khi tên thiếu ít nhất một từ khóa. */
+function nameMatch(nameWords, queryWords) {
+  let level = MATCH_WHOLE_WORD
+  let accentHits = 0
+  for (const qw of queryWords) {
+    let best = 0
+    let accentOk = false
+    for (const nw of nameWords) {
+      const lv = wordMatchLevel(nw, qw)
+      if (lv === 0) continue
+      if (lv > best) best = lv
+      if (nw.toneKey === qw.toneKey || nw.raw.startsWith(qw.raw)) accentOk = true
+    }
+    if (best === 0) return null
+    if (best < level) level = best
+    if (accentOk) accentHits += 1
+  }
+  /** Các từ khóa đứng liền nhau, đúng thứ tự gõ. */
+  let phraseAt = -1
+  for (let i = 0; i + queryWords.length <= nameWords.length && phraseAt < 0; i++) {
+    if (queryWords.every((qw, k) => wordMatchLevel(nameWords[i + k], qw) >= level)) phraseAt = i
+  }
+  const startsWithFirstWord = wordMatchLevel(nameWords[0], queryWords[0]) >= level
+  const accent = Math.round((accentHits / queryWords.length) * 9)
+  return { level, detail: accent * 10 + (phraseAt >= 0 ? 4 : 0) + (startsWithFirstWord ? 2 : 0) }
+}
+
+const SKU_EXACT = 3
+const SKU_STRONG = 2
+const SKU_LOOSE = 1
+
+/** Khớp trọn mã (kể cả gõ mỗi phần số: 555 → HH0555) > chứa dãy số / đầu mã > lẫn giữa mã. */
+function skuMatchLevel(product, searchInput) {
+  if (!productMatchesSkuSearchInput(product, searchInput)) return 0
+  const digitsOnly = /^\d+$/.test(searchInput)
+  const vars = product.groupVariants?.length ? product.groupVariants : [product]
+  let best = SKU_LOOSE
+  for (const v of vars) {
+    const sku = catalogEntitySkuClean(v, product.code ?? product.id ?? '')
+    if (!sku.includes(searchInput)) continue
+    if (sku === searchInput) return SKU_EXACT
+    if (digitsOnly && sku.replace(/^[a-z]*0*/, '') === searchInput.replace(/^0+/, '')) return SKU_EXACT
+    if (digitsOnly || (/\d/.test(searchInput) && sku.startsWith(searchInput))) best = SKU_STRONG
+  }
+  return best
+}
+
+function rankProductForQuery(product, query) {
+  if (!query.searchInput || query.words.length === 0) return 0
+  const name = nameMatch(productNameWords(product), query.words)
+  const sku = skuMatchLevel(product, query.searchInput)
+  if (!name && !sku) return 0
+  let tier = 1
+  if (sku === SKU_EXACT) tier = 6
+  else if (name?.level === MATCH_WHOLE_WORD) tier = 5
+  else if (sku === SKU_STRONG) tier = 4
+  else if (name?.level === MATCH_WORD_PREFIX) tier = 3
+  else if (name) tier = 2
+  return tier * 1000 + (name?.detail ?? 0)
+}
+
+/** Chấm điểm riêng một ĐVT: tên / mã của chính nó, thiếu thì lấy theo sản phẩm. */
+function rankVariantForQuery(variant, product, query) {
+  if (variant === product || ((variant.nameRaw || variant.name) && variant.code != null)) {
+    return rankProductForQuery(variant, query)
+  }
+  return rankProductForQuery(
+    {
+      name: variant.nameRaw || variant.name || product.nameRaw || product.name,
+      code: variant.code ?? variant.id ?? product.code ?? product.id,
+    },
+    query
+  )
+}
+
 /**
- * Điểm khớp: khớp Mã hàng (substring sau `clean`) luôn trên khớp tên thuần;
- * trong cùng nhóm, ưu tiên khớp đầu tên như trước.
+ * Điểm khớp (0 = không khớp), cao xếp trước: trọn mã hàng → tên có đủ từ nguyên vẹn → một phần mã hàng
+ * → từ khóa là đầu từ → từ khóa lẫn trong từ khác («nhi» trong «nhịp» luôn sau «nhị»).
+ * Cùng bậc: đúng dấu tiếng Việt → các từ đứng liền nhau → tên bắt đầu bằng từ khóa.
  */
 export function rankProductNameSearchMatch(product, rawQuery) {
-  const { searchInput, keywords } = getCatalogSearchQueryParts(rawQuery)
-  if (!searchInput || keywords.length === 0) return 0
-  const productName = clean(String(product.nameRaw || product.name || ''))
-  const isNameMatch = keywords.every((w) => productName.includes(w))
-  const isSkuMatch = productMatchesSkuSearchInput(product, searchInput)
-  if (!isNameMatch && !isSkuMatch) return 0
-  let sub = 0
-  if (isNameMatch) {
-    if (productName.startsWith(keywords[0])) sub = 3
-    else {
-      const idx = productName.indexOf(keywords[0])
-      sub = idx >= 0 && idx <= 2 ? 2 : 1
-    }
-  }
-  if (isSkuMatch) return 100 + sub
-  return sub
+  return rankProductForQuery(product, parseRankQuery(rawQuery))
 }
 
 /**
@@ -297,30 +390,27 @@ export function filterCatalogByQuery(products, raw) {
   return res
 }
 
-function nameCompactMatchRank(product, rawQuery) {
-  return rankProductNameSearchMatch(product, rawQuery)
-}
-
-/** Thứ tự hiển thị: điểm khớp tên (clean + AND) → bán chạy → locale. */
+/** Thứ tự hiển thị: điểm khớp (`rankProductNameSearchMatch`) → bán chạy → locale. */
 export function sortCatalogProductsByQuery(products, raw, codeQty = {}) {
   if (!Array.isArray(products) || products.length === 0) return [...products]
-  const { searchInput, keywords } = getCatalogSearchQueryParts(raw)
-  const hasKw = searchInput && keywords.length > 0
-  return [...products].sort((a, b) => {
-    if (hasKw) {
-      const qa = nameCompactMatchRank(a, raw)
-      const qb = nameCompactMatchRank(b, raw)
-      if (qb !== qa) return qb - qa
-    }
-    const sa = scoreCatalogProduct(a, codeQty)
-    const sb = scoreCatalogProduct(b, codeQty)
-    if (sb !== sa) return sb - sa
-    return String(a.name || '').localeCompare(String(b.name || ''), 'vi')
-  })
+  const query = parseRankQuery(raw)
+  return products
+    .map((product) => ({
+      product,
+      rank: rankProductForQuery(product, query),
+      sold: scoreCatalogProduct(product, codeQty),
+    }))
+    .sort(
+      (a, b) =>
+        b.rank - a.rank ||
+        b.sold - a.sold ||
+        String(a.product.name || '').localeCompare(String(b.product.name || ''), 'vi')
+    )
+    .map((x) => x.product)
 }
 
 /**
- * Tab Hàng hóa Admin / gợi ý combo — `clean` + AND từ trong tên; SKU cột A substring; EAN dài === cột B.
+ * Tab Hàng hóa Admin / gợi ý combo — lọc + xếp hạng như POS (`rankProductNameSearchMatch`); EAN dài === cột B.
  * @param {{ surface?: string }} [opts] — nhãn log `[SYSTEM-WIDE-SEARCH-V9]` (mặc định `admin-goods-rows`).
  */
 export function filterAndSortGoodsRowsSimple(rows, rawQuery, opts = null) {
@@ -357,35 +447,21 @@ export function filterAndSortGoodsRowsSimple(rows, rawQuery, opts = null) {
     return sorted
   }
 
-  const raw = trimmed
-  const searchInput = clean(raw)
-  const keywords = searchInput.split(' ').filter((k) => k)
-  if (keywords.length === 0) {
+  const query = parseRankQuery(trimmed)
+  if (query.words.length === 0) {
     logSystemWideSearchV9(surface, { mode: 'name-sku', hits: 0, reason: 'no-keywords-after-clean' })
     return rows || []
   }
 
-  const withMeta = []
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i]
-    const nameToSearch = clean(r.name)
-    const skuToSearch = clean(String(r.code ?? r.id ?? ''))
-    const isNameMatch = keywords.every((word) => nameToSearch.includes(word))
-    const isSkuMatch = Boolean(searchInput) && skuToSearch.includes(searchInput)
-    const isMatch = isNameMatch || isSkuMatch
-    if (isMatch) withMeta.push({ row: r, i, isSkuMatch })
+  /** Cùng điểm giữ thứ tự sẵn có của `rows` (sort ổn định). */
+  const ranked = []
+  for (const row of rows) {
+    const rank = rankProductForQuery(row, query)
+    if (rank > 0) ranked.push({ row, rank })
   }
-  withMeta.sort((a, b) => {
-    if (a.isSkuMatch !== b.isSkuMatch) return (b.isSkuMatch ? 1 : 0) - (a.isSkuMatch ? 1 : 0)
-    return a.i - b.i
-  })
-  const out = withMeta.map((x) => ({ ...x.row }))
-  logSystemWideSearchV9(surface, {
-    mode: 'name-sku',
-    searchInput,
-    hits: out.length,
-    skuFirstRows: withMeta.filter((x) => x.isSkuMatch).length,
-  })
+  ranked.sort((a, b) => b.rank - a.rank)
+  const out = ranked.map((x) => ({ ...x.row }))
+  logSystemWideSearchV9(surface, { mode: 'name-sku', searchInput: query.searchInput, hits: out.length })
   return out
 }
 
@@ -442,7 +518,7 @@ export function filterAndSortGoodsRowsSimpleWithFallback(rows, rawQuery) {
 }
 
 /**
- * Gợi ý chọn { product, variant } (phiếu nhập, v.v.): barcode dài === cột B; còn lại AND tên + SKU như POS.
+ * Gợi ý chọn { product, variant } (phiếu nhập, v.v.): barcode dài === cột B; còn lại lọc + xếp hạng như POS.
  * @param {object[]} catalogList
  * @param {string} rawQuery
  * @param {{ maxHits?: number, surface?: string }} [opts]
@@ -474,34 +550,26 @@ export function suggestCatalogVariantPairsV9(catalogList, rawQuery, opts = {}) {
     return hits
   }
 
-  const { searchInput, keywords } = getCatalogSearchQueryParts(trimmed)
-  if (!searchInput || !keywords.length) {
+  const query = parseRankQuery(trimmed)
+  if (query.words.length === 0) {
     logSystemWideSearchV9(surface, { mode: 'name-sku', hits: 0, reason: 'no-keywords-after-clean' })
     return []
   }
 
-  const withMeta = []
-  let order = 0
+  const ranked = []
   for (const p of list) {
     for (const v of p.groupVariants || [p]) {
-      if (!variantDisplayMatchesPosKeywords(v, p, keywords, searchInput)) continue
-      const dispName = clean(String(v?.nameRaw || v?.name || p?.nameRaw || p?.name || ''))
-      const isNameMatch = keywords.every((w) => dispName.includes(w))
-      const isSkuMatch =
-        Boolean(searchInput) && catalogEntitySkuClean(v, p?.code ?? p?.id ?? '').includes(searchInput)
-      withMeta.push({ product: p, variant: v, isSkuMatch, isNameMatch, order: order++ })
+      const rank = rankVariantForQuery(v, p, query)
+      if (rank > 0) ranked.push({ product: p, variant: v, rank })
     }
   }
-  withMeta.sort((a, b) => {
-    if (a.isSkuMatch !== b.isSkuMatch) return (b.isSkuMatch ? 1 : 0) - (a.isSkuMatch ? 1 : 0)
-    return a.order - b.order
-  })
-  const out = withMeta.slice(0, maxHits).map(({ product, variant }) => ({ product, variant }))
+  ranked.sort((a, b) => b.rank - a.rank)
+  const out = ranked.slice(0, maxHits).map(({ product, variant }) => ({ product, variant }))
   logSystemWideSearchV9(surface, {
     mode: 'name-sku',
-    searchInput,
+    searchInput: query.searchInput,
     hits: out.length,
-    candidatesBeforeCap: withMeta.length,
+    candidatesBeforeCap: ranked.length,
   })
   return out
 }
