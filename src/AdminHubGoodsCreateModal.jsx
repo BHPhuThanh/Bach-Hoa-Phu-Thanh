@@ -32,6 +32,7 @@ import {
   validateGoodsCreateBatchBarcodes,
 } from './goodsCreateBatch.js'
 import './adminHub.css'
+import { blurActiveElement } from './scanFeedback.js'
 import './barcodeScan.css'
 
 /** Giá trong ô chỉnh sửa: phân tách hàng nghìn bằng dấu phẩy (vd. 132,000). */
@@ -158,6 +159,8 @@ export default function AdminHubGoodsCreateModal({
   const batchBarcodeDebounceRef = useRef({})
   const [batchFormEpoch, setBatchFormEpoch] = useState(0)
   const [gcUnitModal, setGcUnitModal] = useState(null)
+  /** `key` của dòng ĐVT đang quét mã vạch trong «Thiết lập đơn vị tính» (null = đóng camera). */
+  const [gcUnitScanKey, setGcUnitScanKey] = useState(null)
 
   const resetFormFields = useCallback(() => {
     goodsCreateScanBufferRef.current = { buf: '', times: [] }
@@ -755,6 +758,38 @@ export default function AdminHubGoodsCreateModal({
 
   const closeGcUnitModal = useCallback(() => setGcUnitModal(null), [])
 
+  /** Mã vạch đã có trong danh mục → tên sản phẩm (chỉ dựng khi đang mở «Thiết lập đơn vị tính»). */
+  const gcUnitModalOpen = gcUnitModal != null
+  const catalogNameByBarcode = useMemo(() => {
+    const map = new Map()
+    if (!gcUnitModalOpen) return map
+    for (const p of Array.isArray(catalogList) ? catalogList : []) {
+      for (const v of p.groupVariants || [p]) {
+        const bc = String(normalizeBarcodeValue(v.barcode ?? '')).trim()
+        if (bc && !map.has(bc)) map.set(bc, String(v.name || p.name || v.code || '').trim())
+      }
+    }
+    return map
+  }, [gcUnitModalOpen, catalogList])
+
+  /** Lỗi trùng mã vạch theo `key` dòng ĐVT — áp dụng cho mọi cách nhập (camera, máy quét, gõ tay). */
+  const gcUnitBarcodeErrors = useMemo(() => {
+    const errors = {}
+    const lines = (gcUnitModal?.lines || []).map((r) => ({
+      key: r.key,
+      bc: String(normalizeBarcodeValue(r.barcode ?? '')).trim(),
+    }))
+    for (const { key, bc } of lines) {
+      if (!bc) continue
+      if (catalogNameByBarcode.has(bc)) {
+        errors[key] = `Mã vạch đã có ở sản phẩm «${catalogNameByBarcode.get(bc)}»`
+      } else if (lines.some((o) => o.key !== key && o.bc === bc)) {
+        errors[key] = 'Mã vạch đang trùng với đơn vị khác của sản phẩm này'
+      }
+    }
+    return errors
+  }, [gcUnitModal, catalogNameByBarcode])
+
   const commitGcUnitModal = useCallback(() => {
     if (!gcUnitModal) return
 
@@ -773,6 +808,13 @@ export default function AdminHubGoodsCreateModal({
     const err = validateUnitModalLines(sortedLines, root)
     if (err) {
       window.alert(err)
+      return
+    }
+    const badBarcodeLine = sortedLines.find((r) => gcUnitBarcodeErrors[r.key])
+    if (badBarcodeLine) {
+      window.alert(
+        `ĐVT «${badBarcodeLine.unitLabel}»: ${gcUnitBarcodeErrors[badBarcodeLine.key]}. Vui lòng sửa lại mã vạch.`
+      )
       return
     }
     const flat = (Array.isArray(catalogList) ? catalogList : []).flatMap((p) => p.groupVariants || [p])
@@ -829,6 +871,7 @@ export default function AdminHubGoodsCreateModal({
     onSaved?.()
   }, [
     gcUnitModal,
+    gcUnitBarcodeErrors,
     catalogList,
     goodsNewUnit,
     goodsNewBrand,
@@ -936,6 +979,22 @@ export default function AdminHubGoodsCreateModal({
       return { ...m, lines, deletedVariantIds }
     })
   }, [])
+
+  const gcUnitScanLine =
+    gcUnitScanKey != null ? gcUnitModal?.lines.find((r) => r.key === gcUnitScanKey) ?? null : null
+
+  const applyUnitModalScannedBarcode = useCallback(
+    (raw) => {
+      const code = String(normalizeBarcodeValue(raw ?? '')).trim()
+      const key = gcUnitScanKey
+      if (!code || !key) return
+      setGcUnitScanKey(null)
+      setGcUnitModal((m) =>
+        m ? { ...m, lines: m.lines.map((r) => (r.key === key ? { ...r, barcode: code } : r)) } : m
+      )
+    },
+    [gcUnitScanKey]
+  )
 
   const gcUnitModalSortedRows = useMemo(
     () => (gcUnitModal ? sortUnitModalLinesByConversion(gcUnitModal.lines) : []),
@@ -1558,23 +1617,51 @@ export default function AdminHubGoodsCreateModal({
                         </div>
                         <div className="ah-unit-modal__dvt-card-field">
                           <label htmlFor={`gc-mob-bc-${row.key}`}>Mã vạch</label>
-                          <input
-                            id={`gc-mob-bc-${row.key}`}
-                            className="ah-goods-card-input ah-unit-modal__cell-input ah-unit-modal__touch-input"
-                            value={row.barcode}
-                            onChange={(e) =>
-                              setGcUnitModal((m) =>
-                                m
-                                  ? {
-                                      ...m,
-                                      lines: m.lines.map((r) =>
-                                        r.key === row.key ? { ...r, barcode: e.target.value } : r
-                                      ),
-                                    }
-                                  : m
-                              )
-                            }
-                          />
+                          <div className="ah-unit-modal__barcode-row">
+                            <input
+                              id={`gc-mob-bc-${row.key}`}
+                              aria-invalid={!!gcUnitBarcodeErrors[row.key]}
+                              className="ah-goods-card-input ah-unit-modal__cell-input ah-unit-modal__touch-input"
+                              value={row.barcode}
+                              onChange={(e) =>
+                                setGcUnitModal((m) =>
+                                  m
+                                    ? {
+                                        ...m,
+                                        lines: m.lines.map((r) =>
+                                          r.key === row.key ? { ...r, barcode: e.target.value } : r
+                                        ),
+                                      }
+                                    : m
+                                )
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="barcode-scan-trigger ah-goods-create-barcode-scan"
+                              aria-label={`Quét mã vạch cho ĐVT ${String(row.unitLabel ?? '').trim() || idx + 1}`}
+                              title="Quét mã vạch / QR bằng camera"
+                              onClick={() => {
+                                blurActiveElement()
+                                setGcUnitScanKey(row.key)
+                              }}
+                            >
+                              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
+                                <path
+                                  d="M4 7V5a2 2 0 0 1 2-2h2M16 3h2a2 2 0 0 1 2 2v2M20 17v2a2 2 0 0 1-2 2h-2M8 21H6a2 2 0 0 1-2-2v-2M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+                                  stroke="currentColor"
+                                  strokeWidth="1.75"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                            </button>
+                          </div>
+                          {gcUnitBarcodeErrors[row.key] ? (
+                            <p className="ah-goods-create-barcode-err" role="alert">
+                              {gcUnitBarcodeErrors[row.key]}
+                            </p>
+                          ) : null}
                         </div>
                         <div className="ah-unit-modal__dvt-card-field">
                           <label htmlFor={`gc-mob-cost-${row.key}`}>Giá vốn</label>
@@ -1695,6 +1782,7 @@ export default function AdminHubGoodsCreateModal({
                             <input
                               className="ah-goods-card-input ah-unit-modal__cell-input"
                               value={row.barcode}
+                              aria-invalid={!!gcUnitBarcodeErrors[row.key]}
                               onChange={(e) =>
                                 setGcUnitModal((m) =>
                                   m
@@ -1708,6 +1796,11 @@ export default function AdminHubGoodsCreateModal({
                                 )
                               }
                             />
+                            {gcUnitBarcodeErrors[row.key] ? (
+                              <p className="ah-goods-create-barcode-err" role="alert">
+                                {gcUnitBarcodeErrors[row.key]}
+                              </p>
+                            ) : null}
                           </td>
                           <td className="ah-num">
                             <input
@@ -1768,6 +1861,12 @@ export default function AdminHubGoodsCreateModal({
         onClose={() => setGoodsCreateBarcodeScanOpen(false)}
         title="Quét mã — mã vạch sản phẩm mới"
         onScan={applyGoodsCreateScannedBarcode}
+      />
+      <BarcodeScanModal
+        open={gcUnitScanLine != null}
+        onClose={() => setGcUnitScanKey(null)}
+        title={`Quét mã — ĐVT ${String(gcUnitScanLine?.unitLabel ?? '').trim() || 'mới'}`}
+        onScan={applyUnitModalScannedBarcode}
       />
       <BarcodeScanModal
         open={batchScanTarget != null}

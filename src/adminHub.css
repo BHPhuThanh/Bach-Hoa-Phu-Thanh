@@ -10886,3 +10886,23 @@ li.ah-inbound-suggest-empty {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Thiết lập ĐVT (thẻ điện thoại): ô mã vạch + nút quét camera cùng hàng */
+.ah-unit-modal__barcode-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ah-unit-modal__barcode-row .ah-unit-modal__cell-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ah-unit-modal__barcode-row .barcode-scan-trigger {
+  flex: 0 0 auto;
+}
+
+.ah-unit-modal__cell-input[aria-invalid='true'] {
+  border-color: #f87171;
+}
