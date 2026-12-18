@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { List, useListRef } from 'react-window'
+import { filterBrandOptions } from './brandSearch.js'
 
 /**
  * Thu thập giá trị duy nhất của thương hiệu (CSV `thuong_hieu` → field `brand`/`thuong_hieu` trên biến thể và nhóm).
@@ -94,18 +95,15 @@ export default function InboundThuongHieuAutocomplete({
   const all = useMemo(() => (Array.isArray(options) ? options : []).filter(Boolean), [options])
   const filterQ = useDebouncedFilterQuery(value, filterDebounceMs)
 
-  const filtered = useMemo(() => {
-    const q = String(filterQ ?? '').trim().toLowerCase()
-    if (!q) return all.slice(0, MAX_VISIBLE)
-    const out = []
-    for (const n of all) {
-      if (String(n).toLowerCase().includes(q)) {
-        out.push(n)
-        if (out.length >= MAX_VISIBLE) break
-      }
-    }
-    return out
-  }, [all, filterQ])
+  const filtered = useMemo(() => filterBrandOptions(all, filterQ, MAX_VISIBLE), [all, filterQ])
+
+  /** Hẹn giờ đóng khi rời ô — phải hủy nếu người dùng quay lại ô ngay, kẻo gợi ý vừa mở lại bị đóng. */
+  const closeTimerRef = useRef(0)
+  const openSuggest = useCallback(() => {
+    window.clearTimeout(closeTimerRef.current)
+    setOpen(true)
+  }, [])
+  useEffect(() => () => window.clearTimeout(closeTimerRef.current), [])
 
   const listCap = Math.max(120, Math.min(280, Number(listMaxHeight) || DEFAULT_LIST_MAX_H))
   const listHeight = Math.min(filtered.length * ROW_H, listCap)
@@ -287,10 +285,16 @@ export default function InboundThuongHieuAutocomplete({
         aria-controls={`${id}-listbox`}
         value={value}
         placeholder={placeholder}
-        onFocus={() => setOpen(true)}
-        onChange={(e) => onValueChange(e.target.value)}
+        onFocus={openSuggest}
+        onClick={openSuggest}
+        onChange={(e) => {
+          /** Chọn gợi ý xong con trỏ vẫn ở trong ô (không có focus mới) → gõ tiếp phải tự mở lại. */
+          openSuggest()
+          onValueChange(e.target.value)
+        }}
         onBlur={() => {
-          window.setTimeout(() => setOpen(false), 200)
+          window.clearTimeout(closeTimerRef.current)
+          closeTimerRef.current = window.setTimeout(() => setOpen(false), 200)
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') setOpen(false)

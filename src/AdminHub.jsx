@@ -66,6 +66,7 @@ import { shouldShowComboBomTab } from './comboBomTabVisible.js'
 import { flattenCatalogToGoodsSearchRows } from './catalogGoodsSearchRows.js'
 import CostAdjustQuickPickModal from './CostAdjustQuickPickModal.jsx'
 import AdminHubInboundDraftLineRow from './AdminHubInboundDraftLineRow.jsx'
+import { createBrandMatcher } from './brandSearch.js'
 import InboundThuongHieuAutocomplete, {
   collectUniqueThuongHieuFromCatalog,
 } from './InboundThuongHieuAutocomplete.jsx'
@@ -2286,7 +2287,8 @@ export default function AdminHub({
     let list = goodsRowsAll
     const brandKey = String(goodsBrandKey || '').trim()
     if (brandKey) {
-      list = list.filter((r) => String(r.brand || '').trim() === brandKey)
+      const matchesBrand = createBrandMatcher(brandKey, brandOptions)
+      list = list.filter((r) => matchesBrand(r.brand))
     }
     if (goodsCreatedAtRange) {
       const { startMs, endMs } = goodsCreatedAtRange
@@ -2299,7 +2301,7 @@ export default function AdminHub({
     /** Đang tìm: «Mới nhất» (mặc định) nhường cho độ khớp, chỉ phân định khi bằng điểm; chọn A → Z thì xếp theo tên. */
     if (goodsListSort === 'az') return applyGoodsListSort(filterAndSortGoodsRowsSimple(list, val), 'az')
     return filterAndSortGoodsRowsSimple(applyGoodsListSort(list, goodsListSort), val)
-  }, [goodsRowsAll, goodsSearchFilter, goodsBrandKey, goodsCreatedAtRange, goodsListSort])
+  }, [goodsRowsAll, goodsSearchFilter, goodsBrandKey, brandOptions, goodsCreatedAtRange, goodsListSort])
 
   const closeInboundProductQuickEdit = useCallback(() => {
     if (inboundQuickEditSaving) return
