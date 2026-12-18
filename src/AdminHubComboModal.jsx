@@ -3,8 +3,10 @@ import BarcodeScanModal from './BarcodeScanModal.jsx'
 import { allocateAutoHhSkuIfEmpty } from './autoProductSku.js'
 import { normalizeBarcodeValue } from './catalogCsv.js'
 import { filterAndSortGoodsRowsSimple } from './catalogSearchSimple.js'
+import { relinkComboBomRows } from './comboBomRelink.js'
 import {
   computeDefaultComboCost,
+  findVariantIdByMaHangInCatalog,
   getComboBom,
   isComboCatalogProduct,
 } from './comboCatalog.js'
@@ -137,6 +139,14 @@ export function AdminHubComboModal({
     setCostOverride(false)
     comboPriceTouchedRef.current = false
   }, [open, mode, initialDisplayProduct?.id])
+
+  /** Danh mục tải lại khi modal đang mở → id biến thể có thể đổi; nối lại theo mã để giá vốn không về 0. */
+  useEffect(() => {
+    if (!open) return
+    setLines((prev) =>
+      relinkComboBomRows(prev, (c) => findVariantIdByMaHangInCatalog(catalogList, c))
+    )
+  }, [open, catalogList])
 
   const bomForCost = useMemo(
     () =>

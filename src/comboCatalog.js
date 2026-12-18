@@ -7,6 +7,7 @@
  */
 import { findVariantContext } from './inboundFormUnitHelpers.js'
 import { prepareCatalogForPosSearch } from './catalogSearchSimple.js'
+import { comboBomRowCode, relinkComboBomRows } from './comboBomRelink.js'
 import { buildDisplayCatalog, catalogQuyDoiFactorToBase } from './productUnits.js'
 
 export const CATALOG_PRODUCT_TYPE_COMBO = 'combo'
@@ -180,20 +181,19 @@ export function findVariantIdByMaHangInCatalog(catalogList, maHang) {
 }
 
 /**
- * BOM thành phần — bổ sung `variantId` từ `codeSnap` / mã hàng nếu thiếu.
+ * BOM thành phần (từ đơn cũ / DB) — `variantId` lấy theo mã hàng trong catalog hiện tại (id đã lưu có thể lệch).
  * @returns {Array<{ variantId: string, qty: number, codeSnap?: string, unitLabelSnap?: string }>}
  */
 export function resolveComboBomVariantIds(catalogList, bom) {
-  const rows = Array.isArray(bom) ? bom : []
+  const rows = relinkComboBomRows(Array.isArray(bom) ? bom : [], (code) =>
+    findVariantIdByMaHangInCatalog(catalogList, code)
+  )
   const out = []
   for (const row of rows) {
     const per = Number(row.qty)
     if (!Number.isFinite(per) || per <= 0) continue
-    let variantId = String(row.variantId ?? '').trim()
-    const codeSnap = String(row.codeSnap ?? row.ma_hang ?? row.code ?? '').trim()
-    if (!variantId && codeSnap) {
-      variantId = findVariantIdByMaHangInCatalog(catalogList, codeSnap)
-    }
+    const variantId = String(row.variantId ?? '').trim()
+    const codeSnap = comboBomRowCode(row)
     if (!variantId && !codeSnap) continue
     out.push({
       ...row,

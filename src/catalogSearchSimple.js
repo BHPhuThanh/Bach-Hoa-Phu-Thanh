@@ -4,6 +4,7 @@
  */
 
 import { normalizeBarcodeValue } from './catalogCsv.js'
+import { relinkCatalogComboBoms } from './comboBomRelink.js'
 import { refreshCatalogSearchTexts, stripVietnameseAccentsManual } from './productUnits.js'
 import { scoreCatalogProduct, sortProductsBySales } from './sellFrequency.js'
 
@@ -92,11 +93,11 @@ function stripLegacyCatalogKeys(p) {
   return next
 }
 
-/** Chuẩn bị catalog: xóa cache cũ + gắn nameSearch một lần. */
+/** Chuẩn bị catalog: xóa cache cũ + gắn nameSearch một lần + nối lại thành phần combo theo mã hàng. */
 export function prepareCatalogForPosSearch(products) {
   if (!Array.isArray(products) || products.length === 0) return []
   const stripped = products.map(stripLegacyCatalogKeys)
-  return refreshCatalogSearchTexts(stripped)
+  return refreshCatalogSearchTexts(relinkCatalogComboBoms(stripped))
 }
 
 export function forceRebuildSearchCache(products) {
