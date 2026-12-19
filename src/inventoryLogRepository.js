@@ -17,6 +17,7 @@ import {
   variantQuyDoiNumber,
 } from './comboCatalog.js'
 import { normalizeCatalogUnitLabel } from './productUnits.js'
+import { findVariantContext } from './inboundFormUnitHelpers.js'
 
 export const INVENTORY_LOG_TABLE = 'inventory_log'
 export const INVENTORY_LOG_UPDATED_EVENT = 'inventory-log-updated'
@@ -84,6 +85,11 @@ export function collectMaHangCodesForCatalogProduct(products, productId) {
   for (const v of p.groupVariants || [p]) {
     const c = String(v.code ?? '').trim()
     if (c) codes.add(c)
+    // Mỗi ĐVT có thể là một sản phẩm riêng trong danh mục — gom đủ mã anh em (lon / lốc / thùng).
+    for (const sib of findVariantContext(products, v.id)?.variants || []) {
+      const sc = String(sib.code ?? '').trim()
+      if (sc) codes.add(sc)
+    }
   }
   return [...codes]
 }

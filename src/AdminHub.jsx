@@ -7031,7 +7031,9 @@ export default function AdminHub({
       showHubCameraToast('Hoàn trả đơn hàng thành công!', 'ok')
     } catch (err) {
       console.error('[confirmPosReturnSubmit] failed', err)
-      showHubCameraToast('Lỗi: Không thể kết nối tới máy chủ. Vui lòng thử lại!', 'err')
+      window.alert(
+        `Chưa trả được hàng: ${String(err?.message || '').trim() || 'không kết nối được máy chủ, vui lòng thử lại.'}`
+      )
     } finally {
       setPosReturnSubmitting(false)
     }

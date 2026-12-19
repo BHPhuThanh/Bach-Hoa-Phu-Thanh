@@ -152,6 +152,20 @@ function expandPosReturnLinesFromBom(catalogList, item, comboReturnQty, bom) {
 }
 
 /**
+ * Biến thể HIỆN TẠI của một dòng đơn đã lưu. `variantId` trên đơn có dạng `sb-{vị trí}-{mã}`, vị trí
+ * đổi khi thêm / xóa sản phẩm nên id cũ có thể không còn trong danh mục → nối lại theo mã hàng.
+ */
+function resolveLiveOrderLineVariantId(catalogList, item) {
+  const stored = String(item?.variantId ?? '').trim()
+  if (stored && findProductContainingVariantId(catalogList, stored)) return stored
+  return (
+    findVariantIdByMaHangInCatalog(catalogList, item?.code) ||
+    resolvePosItemVariantId(catalogList, { ...item, variantId: '' }) ||
+    stored
+  )
+}
+
+/**
  * Một dòng đơn trả → dòng giỏ hoàn tồn (combo: SL lẻ = SL combo trả × SL trong 1 combo).
  */
 export async function expandPosReturnLineToRestoreCartLines(catalogList, item, returnQty) {
@@ -169,10 +183,7 @@ export async function expandPosReturnLineToRestoreCartLines(catalogList, item, r
     return expandPosReturnLinesFromBom(catalogList, item, qty, bom)
   }
 
-  let variantId = String(resolvePosItemVariantId(catalogList, item) || item.variantId || '').trim()
-  if (!variantId) {
-    variantId = findVariantIdByMaHangInCatalog(catalogList, item.code)
-  }
+  const variantId = resolveLiveOrderLineVariantId(catalogList, item)
   if (!variantId) return []
   const p = findProductContainingVariantId(catalogList, variantId)
   if (p && isComboCatalogProduct(p)) return []
