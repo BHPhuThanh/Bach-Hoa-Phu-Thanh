@@ -2162,6 +2162,14 @@ function mergeSnapshotCatalogWithProductsTable(snapshotCatalog, productsCatalog)
           name: live.name ?? v.name,
           nameRaw: live.nameRaw ?? v.nameRaw,
           weightRaw: live.weightRaw ?? v.weightRaw,
+          /* ĐVT / quy đổi cũng lấy từ bảng `products`: snapshot không được ghi lại khi sửa ĐVT, giữ bản
+             snapshot thì sửa 6 → 10 xong vẫn hiện 6 và bán hàng trừ tồn theo quy đổi cũ. */
+          unitLabel: live.unitLabel ?? v.unitLabel,
+          conversion: live.conversion ?? v.conversion,
+          conversionValue: live.conversionValue ?? v.conversionValue,
+          quy_doi: live.quy_doi ?? v.quy_doi,
+          conversionHint: live.conversionHint ?? v.conversionHint,
+          raw: live.raw ?? v.raw,
         },
         live
       ))
